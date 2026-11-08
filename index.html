@@ -236,16 +236,17 @@ th.today{background:#dc2626!important;color:#fff!important;outline:none;font-wei
 .mt-dlg .mt-rem-nlbl{font-size:13px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:#475467}
 .mt-dlg .mt-rem-note p{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;font-size:22px;line-height:1.3}
 .mt-dlg .mt-rem-item .mt-dlg-btns{margin:0;padding:8px 14px 14px}
-#askDlgBg,#askAlertBg{position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}
+#askDlgBg{position:fixed;inset:0;z-index:20000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}
 .ask-dlg{text-align:center;max-width:380px;margin:0}
 .ask-dlg img{width:60px;height:60px;border-radius:12px;margin-bottom:6px}
 .ask-dlg h4{font-size:21px;margin:4px 0 0}
 .ask-dlg p{margin:8px 0 0;color:#475467;font-size:16px;white-space:pre-wrap}
+.ask-dlg p.ask-msg{color:#14213d;font-size:18px;line-height:1.35;margin:10px 4px 0;word-break:break-word}
 .ask-dlg .mt-dlg-btns{justify-content:center;margin-top:18px}
 .ask-dlg button{min-width:125px;font-size:17px;padding:12px 16px}
-.ask-dlg button.ask-ok,.ask-dlg button.ask-yes{background:#123a6b;color:#fff;border-color:#123a6b;font-weight:bold}
+.ask-dlg button.ask-yes{background:#123a6b;color:#fff;border-color:#123a6b;font-weight:bold}
 .ask-dlg button.ask-yes.danger-yes{background:#b42318;border-color:#b42318}
-@media print{#miTurnoView,#miNoteBg,#miRemBg,#askDlgBg,#askAlertBg{display:none!important}}
+@media print{#miTurnoView,#miNoteBg,#miRemBg,#askDlgBg{display:none!important}}
 #editBtn.edit-pending{background:#16a34a!important;color:#fff!important;border-color:#15803d!important;font-weight:bold}
 @media (min-width:701px){
 #workerRows .worker-edit-row select.worker-code{flex:0 0 78px;width:78px;min-width:78px;max-width:78px;padding:7px 4px;font-size:15px}
@@ -255,6 +256,9 @@ th.today{background:#dc2626!important;color:#fff!important;outline:none;font-wei
 #miTurnoView .mt-company{font-size:22px;font-weight:800;letter-spacing:.3px;text-transform:none;opacity:1}
 #miTurnoView .mt-hrow{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:10px}
 #miTurnoView .mt-hbtn{font:inherit;font-size:15px;padding:9px 14px;border:1px solid #bbb;border-radius:6px;background:#fff;color:#14213d}
+td.cell-marked{outline:3px dashed #2563eb;outline-offset:-3px}
+#legendCompBtn.ready{box-shadow:0 0 0 3px #2563eb}
+#legendCompBtn.editable{cursor:pointer}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
@@ -403,7 +407,8 @@ th.today{background:#dc2626!important;color:#fff!important;outline:none;font-wei
 <div class="scroll-hint">👉 Desliza el cuadrante para ver más días</div>
 <div class="tablewrap"><table id="grid"></table></div>
 <div id="balanceAlert" class="panel balance-alert" style="display:none"></div>
-<div class="legend"><span class="badge">M Mañana</span><span class="badge">T Tarde</span><span class="badge">N Noche</span><span class="badge">AP Asuntos Propios</span><span class="badge">V Vacaciones</span><span class="badge">SS Semana Santa</span><span class="badge">NAV Navidad</span><span class="badge">LC Libre compensado</span><span class="badge">B Baja</span><span class="badge">LE Permiso enfermedad</span><span class="badge">CS Comisión</span><span class="badge">INC Incidencias</span><span class="badge" style="background:#fdba74;color:#7c2d12;font-weight:bold">Turno compensado</span></div>
+<div class="legend"><span class="badge">M Mañana</span><span class="badge">T Tarde</span><span class="badge">N Noche</span><span class="badge">AP Asuntos Propios</span><span class="badge">V Vacaciones</span><span class="badge">SS Semana Santa</span><span class="badge">NAV Navidad</span><span class="badge">LC Libre compensado</span><span class="badge">B Baja</span><span class="badge">LE Permiso enfermedad</span><span class="badge">CS Comisión</span><span class="badge">INC Incidencias</span><span class="badge" id="legendCompBtn" onclick="applyMarkedCompensated()" style="background:#fdba74;color:#7c2d12;font-weight:bold">Turno compensado</span></div>
+<div id="legendCompHint" class="small" style="display:none;margin-top:6px">Para marcar un turno como compensado: toca su casilla y pulsa «Turno compensado». Si ya lo estaba, se desmarca.</div>
 </main>
 <script>
 /* ====================================================================
@@ -588,6 +593,7 @@ function miOpenNote(ds){
   document.getElementById("miNoteText").value=n?n.t:"";
   document.getElementById("miRemB").checked=n?!!n.b:true;
   document.getElementById("miRemS").checked=n?!!n.s:true;
+  bg.addEventListener("click",e=>{if(e.target===bg)closeMiNote()});
   if(!n)document.getElementById("miNoteText").focus();
 }
 function miClearSeen(ds){
@@ -731,6 +737,44 @@ const q=k=>localStorage.getItem(k), set=(k,v)=>localStorage.setItem(k,v);
 const shiftKey=(y,m,d,w)=>`q_shift_${y}_${m}_${d}_${w}`, rosterKey=(y,m)=>`q_roster_${y}_${m}`, rosterDateKey=(date)=>`q_roster_date_${date}`, manualHolidayKey=y=>`q_holidays_${y}`;
 const getShift=(y,m,d,w)=>q(shiftKey(y,m,d,w))||"", setShift=(y,m,d,w,v)=>set(shiftKey(y,m,d,w),v);
 
+/* ====== Marcar un turno como compensado: tocar la casilla y pulsar la leyenda ====== */
+let markedCell=null;
+(function(){
+  const g=document.getElementById("grid");if(!g)return;
+  g.addEventListener("focusin",e=>{
+    if(!editing)return;
+    const sel=e.target.closest&&e.target.closest(".grid-shift-select");if(!sel)return;
+    const td=sel.closest("td");if(!td||!td.dataset.w)return;
+    markedCell={y:year,m:month,d:+td.dataset.d,w:td.dataset.w};
+    applyMarkedCell();
+  });
+})();
+function applyMarkedCell(){
+  const g=document.getElementById("grid");if(!g)return;
+  g.querySelectorAll("td.cell-marked").forEach(t=>t.classList.remove("cell-marked"));
+  if(markedCell&&(!editing||markedCell.y!==year||markedCell.m!==month))markedCell=null; // se olvida al salir de edición o cambiar de mes
+  if(markedCell){
+    const td=[...g.querySelectorAll("td[data-w]")].find(t=>t.dataset.w===markedCell.w&&+t.dataset.d===markedCell.d);
+    if(td)td.classList.add("cell-marked");else markedCell=null;
+  }
+  const lb=document.getElementById("legendCompBtn");
+  if(lb){
+    lb.classList.toggle("editable",!!editing);lb.classList.toggle("ready",!!markedCell);
+    lb.title=editing?"Marcar o desmarcar como compensado el turno seleccionado":"";
+  }
+  const hint=document.getElementById("legendCompHint");if(hint)hint.style.display=editing?"block":"none";
+}
+function applyMarkedCompensated(){
+  if(!editing)return;
+  if(!markedCell){alert("Primero toca el turno que quieras marcar y después pulsa «Turno compensado».");return}
+  const {y,m,d,w}=markedCell;
+  if(isCompensated(y,m,d,w)){
+    unmarkCompensated(y,m,d,w);render();
+  }else{
+    markCompensated(y,m,d,w);render();
+    if(imbalanceDirection(y,m,d,fmt(new Date(y,m,d))))alert("Marcado como compensado. Ese día sigue descuadrado, así que se verá en amarillo hasta que quede compensado.");
+  }
+}
 function pad(n){return String(n).padStart(2,"0")} function fmt(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`}
 function daysInMonth(y,m){return new Date(y,m+1,0).getDate()}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[m]))}
@@ -1269,7 +1313,7 @@ async function applyCompensation(){
 }
 async function confirmDismissImbalance(d){
   if(!editing)return;
-  if(await askConfirm({title:"¿Desmarcar el descuadre?",text:"Se desmarcará como descuadre por necesidades del servicio.",yes:"Desmarcar"})){
+  if(await askConfirm({title:"¿Desmarcar el descuadre?",text:"Se marcará como descuadre por necesidades del servicio.",yes:"Desmarcar"})){
     set(imbalanceOverrideKey(year,month,d),"1");
     render();
   }
@@ -1422,6 +1466,7 @@ function render(){
 
  if(editing&&!prevEditingForScroll)scrolledToToday=false; // al entrar en edición se vuelve a colocar en el día actual
  prevEditingForScroll=editing;
+ applyMarkedCell();
  renderBalanceAlert(imbalances);
  scrollToTodayOnce();
  if(document.getElementById("changeRequestPanel")?.style.display==="block")renderChangeRequestHistory();
@@ -1471,48 +1516,48 @@ function submitLogin(){
 }
 function saveAndView(){editing=false;sessionStorage.removeItem("quadEdit");closePanels();render();alert("Cambios guardados y modo consulta activado.")}
 function logout(){auth.signOut();editing=false;sessionStorage.removeItem("quadEdit");closePanels();render()}
+const dlgQueue=[];let dlgBusy=false,dlgCurrentKey=null;
+function dlgNext(){
+  if(dlgBusy||!dlgQueue.length)return;
+  if(!document.body){setTimeout(dlgNext,50);return}
+  dlgBusy=true;
+  const {o,resolve}=dlgQueue.shift();dlgCurrentKey=o.key||null;
+  const bg=document.createElement("div");bg.id="askDlgBg";
+  const dlg=document.createElement("div");dlg.className="mt-dlg ask-dlg";dlg.setAttribute("role",o.info?"alertdialog":"dialog");dlg.setAttribute("aria-modal","true");
+  dlg.innerHTML='<img src="icon-192.png" alt=""><h4></h4><p></p><div class="mt-dlg-btns"><button class="ask-no"></button><button class="ask-yes"></button></div>';
+  const h=dlg.querySelector("h4"),p=dlg.querySelector("p"),no=dlg.querySelector(".ask-no"),yes=dlg.querySelector(".ask-yes");
+  if(o.info){
+    // aviso informativo: solo el mensaje y un botón
+    h.remove();p.className="ask-msg";p.textContent=o.text||"";no.remove();yes.textContent=o.yes||"Aceptar";
+  }else{
+    h.textContent=o.title||"¿Seguro?";
+    if(o.text)p.textContent=o.text;else p.remove();
+    no.textContent=o.no||"Cancelar";yes.textContent=o.yes||"Aceptar";if(o.danger)yes.classList.add("danger-yes");
+  }
+  bg.appendChild(dlg);document.body.appendChild(bg);
+  const onKey=e=>{if(e.key==="Escape")done(o.info?true:false)};
+  const done=v=>{bg.remove();document.removeEventListener("keydown",onKey);dlgBusy=false;dlgCurrentKey=null;resolve(v);dlgNext()};
+  document.addEventListener("keydown",onKey);
+  if(no.parentNode)no.onclick=()=>done(false);
+  yes.onclick=()=>done(true);
+  bg.addEventListener("click",e=>{if(e.target===bg)done(o.info?true:false)});
+}
 function askConfirm(o){
   // Ventana propia de confirmación (el cuadro del navegador no se puede personalizar). Devuelve una promesa true/false.
   return new Promise(resolve=>{
-    if(document.getElementById("askDlgBg")){resolve(false);return}
-    const bg=document.createElement("div");bg.id="askDlgBg";
-    const dlg=document.createElement("div");dlg.className="mt-dlg ask-dlg";dlg.setAttribute("role","dialog");dlg.setAttribute("aria-modal","true");
-    dlg.innerHTML='<img src="icon-192.png" alt=""><h4></h4><p></p><div class="mt-dlg-btns"><button class="ask-no"></button><button class="ask-yes"></button></div>';
-    dlg.querySelector("h4").textContent=o.title||"¿Seguro?";
-    const p=dlg.querySelector("p");if(o.text)p.textContent=o.text;else p.remove();
-    const no=dlg.querySelector(".ask-no"),yes=dlg.querySelector(".ask-yes");
-    no.textContent=o.no||"Cancelar";yes.textContent=o.yes||"Aceptar";if(o.danger)yes.classList.add("danger-yes");
-    bg.appendChild(dlg);document.body.appendChild(bg);
-    const onKey=e=>{if(e.key==="Escape")done(false)};
-    const done=v=>{bg.remove();document.removeEventListener("keydown",onKey);resolve(v)};
-    document.addEventListener("keydown",onKey);
-    no.onclick=()=>done(false);yes.onclick=()=>done(true);
+    if(o.key&&(dlgCurrentKey===o.key||dlgQueue.some(x=>x.o.key===o.key))){resolve(false);return}
+    dlgQueue.push({o,resolve});dlgNext();
   });
 }
-const nativeAlert=window.alert.bind(window);
-let alertQueue=Promise.resolve();
-function appAlert(text,title){
-  // Ventana propia de aviso informativo (sustituye al alert() del navegador). Se encolan si hay varias.
-  if(!document.body)return Promise.resolve(nativeAlert(text));
-  alertQueue=alertQueue.then(()=>new Promise(resolve=>{
-    const bg=document.createElement("div");bg.id="askAlertBg";
-    const dlg=document.createElement("div");dlg.className="mt-dlg ask-dlg";dlg.setAttribute("role","alertdialog");dlg.setAttribute("aria-modal","true");
-    dlg.innerHTML='<img src="icon-192.png" alt=""><h4></h4><p></p><div class="mt-dlg-btns"><button class="ask-ok"></button></div>';
-    dlg.querySelector("h4").textContent=title||"Aviso";
-    dlg.querySelector("p").textContent=String(text==null?"":text);
-    const ok=dlg.querySelector(".ask-ok");ok.textContent="Aceptar";
-    bg.appendChild(dlg);document.body.appendChild(bg);
-    const onKey=e=>{if(e.key==="Escape"||e.key==="Enter"){e.preventDefault();done()}};
-    const done=()=>{bg.remove();document.removeEventListener("keydown",onKey,true);resolve()};
-    document.addEventListener("keydown",onKey,true);
-    ok.onclick=done;
-    try{ok.focus()}catch(e){}
-  }));
-  return alertQueue;
+function appAlert(msg){
+  // Aviso informativo con ventana propia; varios avisos seguidos se muestran uno detrás de otro.
+  const text=String(msg),key="alert:"+text;
+  if(dlgCurrentKey===key||dlgQueue.some(x=>x.o.key===key))return Promise.resolve(true);
+  return askConfirm({info:true,text,key,yes:"Aceptar"});
 }
-window.alert=function(text){appAlert(text)};
+window.alert=function(msg){appAlert(msg)};
 async function exitApp(){
-  if(await askConfirm({title:"¿Salir del cuadrante?",text:"Se cerrará la aplicación.",yes:"Salir"}))doExit();
+  if(await askConfirm({key:"exit",title:"¿Salir del cuadrante?",text:"Se cerrará la aplicación.",yes:"Salir"}))doExit();
 }
 function doExit(){
   window.close();
@@ -1591,7 +1636,7 @@ function openPanelAsModal(id,always,wide){
   const el=document.getElementById(id);if(!el)return;
   el.style.display="block";
   if(editing&&!always)return; // solicitudes: en modo edición el panel se queda dentro de la página, como antes
-  const bd=document.createElement("div");bd.id="panelBackdrop";document.body.appendChild(bd);
+  const bd=document.createElement("div");bd.id="panelBackdrop";bd.onclick=closePanels;document.body.appendChild(bd);
   el.classList.add("panel-modal");if(wide)el.classList.add("panel-modal-wide");
   document.body.style.overflow="hidden";
 }
@@ -1803,7 +1848,7 @@ async function manualCompensateFridayYear(){
     alert("El trabajador nuevo ya queda con 0. No había una cantidad positiva que compensar en los trabajadores anteriores.");
     return;
   }
-  if(!(await askConfirm({title:`¿Resetear la compensación de viernes desde ${start}?`,text:`Se tomará como referencia el trabajador con menos viernes (${amount}) que quedará a 0, al resto de trabajadores se les restarán ${amount}; el trabajador nuevo quedará en 0. La misma compensación se aplicará al cómputo general.`,yes:"Resetear",danger:true})))return;
+  if(!(await askConfirm({title:`¿Resetear la compensación de viernes desde ${start}?`,text:`Se tomará como referencia el trabajador anterior con menos viernes (${amount}). A los trabajadores anteriores se les restarán ${amount}; el trabajador nuevo quedará en 0. La misma compensación se aplicará al cómputo general.`,yes:"Resetear",danger:true})))return;
   yearOffsets=getFridayYearOffsets();
   existing.forEach(w=>{yearOffsets[w]=(yearOffsets[w]||0)+amount;});
   newcomers.forEach(w=>{yearOffsets[w]=countFridayT(refYear,w);});
