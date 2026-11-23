@@ -398,7 +398,7 @@ td.cell-marked{outline:3px dashed #2563eb;outline-offset:-3px}
 <button onclick="closePanels()">Cerrar</button>
 </div>
 
-<div id="changeRequestPanel" class="panel change-request-panel"><h3>🔄 Grabar cambio</h3><div id="changeRequestFormWrap"><div class="small">Cualquier trabajador puede grabar un cambio de turno con otro de su mismo grupo, es decir los de Protección solo entre ellos, y los de Investigación entre ellos. Indica el día y los dos trabajadores; el cambio se graba en el cuadrante al momento.</div><div class="row"><label>Fecha: <input id="changeRequestDate" type="date"></label><label>Trabajador: <select id="changeRequestFrom"></select></label><span><b>cambia con</b></span><label>Trabajador: <select id="changeRequestTo"></select></label><button class="save" onclick="submitChangeRequest()">✓ Grabar</button></div></div><div id="changeRequestList"></div><details style="margin-top:10px"><summary style="cursor:pointer;font-weight:bold">📜 Historial de cambios</summary><div id="changeRequestHistory"></div></details><div class="row"><button onclick="closePanels()">Cerrar</button></div></div>
+<div id="changeRequestPanel" class="panel change-request-panel"><h3>🔄 Grabar cambio</h3><div id="changeRequestFormWrap"><div class="small">Cualquier trabajador puede grabar un cambio de turno con otro de su mismo grupo, es decir los de Protección solo entre ellos, y los de Investigación entre ellos. Indica el día y los dos trabajadores. Solo se puede cambiar un turno de mañana (M) por uno de tarde (T); el cambio se graba en el cuadrante al momento.</div><div class="row"><label>Fecha: <input id="changeRequestDate" type="date"></label><label>Trabajador: <select id="changeRequestFrom"></select></label><span><b>cambia con</b></span><label>Trabajador: <select id="changeRequestTo"></select></label><button class="save" onclick="submitChangeRequest()">✓ Grabar</button></div></div><div id="changeRequestList"></div><details style="margin-top:10px"><summary style="cursor:pointer;font-weight:bold">📜 Historial de cambios</summary><div id="changeRequestHistory"></div></details><div class="row"><button onclick="closePanels()">Cerrar</button></div></div>
 
 <div id="permissionRequestPanel" class="panel change-request-panel"><h3>📄 Solicitar permiso</h3><div id="permissionRequestFormWrap"><div class="small">Cualquier trabajador del desplegable puede solicitar un permiso. Indica el trabajador, el periodo de fechas y el tipo de permiso.</div><div id="permissionRangeHint" class="small" style="margin:4px 0"></div><div class="row"><label>Trabajador: <select id="permissionRequestWorker"></select></label><label>Desde: <input id="permissionRequestStart" type="date"></label><label>Hasta: <input id="permissionRequestEnd" type="date"></label><label>Tipo de permiso: <select id="permissionRequestType">
 <option value="AP">AP Asuntos propios</option><option value="V">V Vacaciones</option><option value="LC">LC Libre compensado</option><option value="NAV">NAV Navidad</option><option value="SS">SS Semana Santa</option>
@@ -967,15 +967,22 @@ function getChangeRequests(){try{return JSON.parse(q("q_change_requests")||"[]")
 function saveChangeRequests(x){set("q_change_requests",JSON.stringify(x))}
 function changeEligibleWorkers(date){const dt=new Date(date+"T00:00:00");if(Number.isNaN(dt.getTime()))return[];return getWorkersAtDate(date).filter(w=>["S","O","P","PP"].includes(workerTypeAtDate(w,date)))}
 function changeGroup(w,date){return workerTypeAtDate(w,date)==="PP"?"PP":"SOP"}
+function changeCanSwap(code){return code==="M"||code==="T"}
 function renderChangeRequestSelectors(){
   const dateEl=document.getElementById("changeRequestDate");if(!dateEl)return;
   if(!dateEl.value)dateEl.value=fmt(new Date());
   const date=dateEl.value,ws=changeEligibleWorkers(date),from=document.getElementById("changeRequestFrom"),to=document.getElementById("changeRequestTo"),of=from.value,ot=to.value;
-  const opt=w=>`<option value="${escapeHtml(w)}">${escapeHtml(w)}</option>`;
+  const dt=new Date(date+"T00:00:00"),valid=!Number.isNaN(dt.getTime());
+  const code=w=>valid?(getShift(dt.getFullYear(),dt.getMonth(),dt.getDate(),w)||""):"";
+  const can=w=>changeCanSwap(code(w));
+  // Solo se pueden cambiar turnos de mañana (M) o tarde (T): el resto aparece desactivado con su turno.
+  const opt=w=>`<option value="${escapeHtml(w)}"${can(w)?"":" disabled"}>${escapeHtml(w)} (${escapeHtml(code(w)||"sin turno")})${can(w)?"":" · no disponible"}</option>`;
   from.innerHTML=ws.map(opt).join("");
-  if(ws.includes(of))from.value=of;
+  if(ws.includes(of)&&can(of))from.value=of;
   // Solo se puede cambiar con alguien del mismo grupo: PP con PP, y S, O y P entre ellos.
-  const partners=ws.filter(w=>w!==from.value&&changeGroup(w,date)===changeGroup(from.value,date));
+  // Además, el compañero debe tener el turno contrario: si el primero está de tarde (T), solo salen los de mañana (M), y al revés.
+  const fc=from.value?code(from.value):"",opp=fc==="T"?"M":(fc==="M"?"T":null);
+  const partners=(from.value&&opp)?ws.filter(w=>w!==from.value&&changeGroup(w,date)===changeGroup(from.value,date)&&code(w)===opp):[];
   to.innerHTML=partners.map(opt).join("");
   if(partners.includes(ot))to.value=ot;
   from.disabled=ws.length<2;to.disabled=partners.length<1;
@@ -986,7 +993,10 @@ function toggleChangeRequests(){closePanels();renderChangeRequestSelectors();ini
 function submitChangeRequest(){
   if(!cloudReady()){alert(cloudGateMessage());return}
   const date=document.getElementById("changeRequestDate").value,from=document.getElementById("changeRequestFrom").value,to=document.getElementById("changeRequestTo").value;
-  if(date&&from&&!to){alert("No hay otro trabajador de su mismo grupo con quien cambiar ese día.");return}
+  if(date&&from&&!to){
+    const dt0=new Date(date+"T00:00:00"),fc0=Number.isNaN(dt0.getTime())?"":getShift(dt0.getFullYear(),dt0.getMonth(),dt0.getDate(),from);
+    alert(fc0==="T"?"No hay ningún compañero de su mismo grupo de mañana (M) ese día con quien cambiar.":fc0==="M"?"No hay ningún compañero de su mismo grupo de tarde (T) ese día con quien cambiar.":"No hay otro trabajador de su mismo grupo con quien cambiar ese día.");return;
+  }
   if(!date||!from||!to){alert("Completa la fecha y los dos trabajadores.");return}
   if(from===to){alert("Los dos trabajadores deben ser diferentes.");return}
   const eligible=changeEligibleWorkers(date);
@@ -996,6 +1006,10 @@ function submitChangeRequest(){
   if(Number.isNaN(dt.getTime())){alert("La fecha del cambio no es válida.");return}
   const y=dt.getFullYear(),m=dt.getMonth(),d=dt.getDate();
   const a=getShift(y,m,d,from),b=getShift(y,m,d,to);
+  if(!changeCanSwap(a)||!changeCanSwap(b)){
+    const bad=[];if(!changeCanSwap(a))bad.push(from+" ("+(a||"sin turno")+")");if(!changeCanSwap(b))bad.push(to+" ("+(b||"sin turno")+")");
+    alert("No se puede hacer el cambio: "+bad.join(" y ")+(bad.length>1?" no tienen":" no tiene")+" turno de mañana (M) ni de tarde (T) ese día. Solo se pueden cambiar turnos de mañana o tarde.");return;
+  }
   if(a===b){alert("Los dos trabajadores tienen el mismo turno ese día, no hay nada que cambiar.");return}
   const rs=getChangeRequests();
   const now=new Date().toISOString();
