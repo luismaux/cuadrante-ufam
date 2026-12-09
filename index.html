@@ -1561,7 +1561,7 @@ function render(){
  const typeOrder={I:0,S:1,O:2,P:3,PP:4};
  const sortDate=`${year}-${pad(month+1)}-01`;
  workers.sort((a,b)=>{
-   const ta=typeOrder[workerTypeAtDate(a,sortDate)]??99,tb=typeOrder[workerTypeAtDate(b,sortDate)]??99;
+   const ta=typeOrder[workerTypeAtDate(a,sortDate)]??3.5,tb=typeOrder[workerTypeAtDate(b,sortDate)]??3.5; // sin tipo: justo debajo del último P
    return ta-tb;
  });
  let s="<thead><tr><th class='worker-code-cell'>Tipo</th><th class='worker'>Trabajador</th>";
