@@ -259,6 +259,11 @@ th.today{background:#dc2626!important;color:#fff!important;outline:none;font-wei
 td.cell-marked{outline:3px dashed #2563eb;outline-offset:-3px}
 #legendCompBtn.ready{box-shadow:0 0 0 3px #2563eb}
 #legendCompBtn.editable{cursor:pointer}
+.bk-row{align-items:center;border:1px solid #d0d5dd;border-radius:8px;padding:6px 8px;margin-bottom:6px;background:#fff}
+.bk-info{flex:1;min-width:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.wk-dates{margin:4px 0 8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.wk-date-btn{padding:4px 10px}
+.wk-date-btn.on{background:#d1e7dd;font-weight:bold;border-color:#7bb89a}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
@@ -317,7 +322,8 @@ td.cell-marked{outline:3px dashed #2563eb;outline-offset:-3px}
     <div id="securityMenuWrap" style="position:relative;display:none">
       <button id="securityBtn" onclick="toggleSecurityMenu()">🔐 Seguridad ▾</button>
       <div id="securityMenu" style="display:none;position:absolute;top:100%;left:0;background:#fff;border:1px solid #bbb;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.2);z-index:50;min-width:180px;overflow:hidden">
-        <button type="button" onclick="closeSecurityMenu();openChangePassword()" style="display:block;width:100%;text-align:left;border:0;border-radius:0;background:#fff;padding:9px 12px">🔑 Cambiar contraseña</button>
+        <button type="button" onclick="closeSecurityMenu();toggleBackups()" style="display:block;width:100%;text-align:left;border:0;border-radius:0;background:#fff;padding:9px 12px">💾 Copias de seguridad</button>
+        <button type="button" onclick="closeSecurityMenu();openChangePassword()" style="display:block;width:100%;text-align:left;border:0;border-radius:0;background:#fff;padding:9px 12px;border-top:1px solid #eee">🔑 Cambiar contraseña</button>
         <button type="button" onclick="closeSecurityMenu();logout()" style="display:block;width:100%;text-align:left;border:0;border-radius:0;background:#fff;padding:9px 12px;border-top:1px solid #eee">🔓 Cerrar sesión</button>
       </div>
     </div>
@@ -357,7 +363,7 @@ td.cell-marked{outline:3px dashed #2563eb;outline-offset:-3px}
 <div id="pdfPrintArea" style="display:none"></div>
 
 <div id="workerPanel" class="panel"><h3>Trabajadores</h3>
-<div class="small">Puedes añadir, eliminar, cambiar el nombre y asignar una categoría (I, S, O, P o PP). Los cambios se aplican desde la fecha indicada; el histórico anterior conserva la plantilla anterior.</div>
+<div class="small">Puedes añadir, eliminar, cambiar el nombre y asignar una categoría (I, S, O, P o PP). Los cambios se aplican desde la fecha indicada; el histórico anterior conserva la plantilla anterior. La lista muestra los trabajadores vigentes en esa fecha: cámbiala para ver, por ejemplo, a quien entró a mitad de mes y darle de baja.</div>
 <div id="workerRows"></div>
 <button class="add-worker-btn" onclick="addWorkerRow()">＋ Añadir trabajador</button>
 <button onclick="applyWorkers()">✓ Aplicar cambios</button>
@@ -389,6 +395,12 @@ td.cell-marked{outline:3px dashed #2563eb;outline-offset:-3px}
 <div id="statsPanel" class="panel"><h3>📊 Viernes de tarde</h3>
 <div class="small">Solo muestra trabajadores de tipo S, O o P y cuenta los viernes en los que cada trabajador tiene turno <b>T</b>.</div>
 <div id="statsRows"></div>
+</div>
+<div id="backupPanel" class="panel"><h3>💾 Copias de seguridad</h3>
+<div class="small">Se guarda una copia automática la primera vez que un administrador abre el cuadrante cada día y al guardar cambios en edición (si ha pasado media hora desde la última). Se conservan las 30 últimas automáticas, 10 manuales y 5 de seguridad previas a restaurar. Las copias están en Firebase, aparte del cuadrante, y solo las ven los administradores.</div>
+<div class="row" style="margin:8px 0"><button id="backupNowBtn" type="button" onclick="createBackupNow()">＋ Crear copia ahora</button><button type="button" onclick="closePanels()">Cerrar</button></div>
+<div id="backupStatus" class="small" style="margin:6px 0"></div>
+<div id="backupList"></div>
 </div>
 <div id="holidayPanel" class="panel"><h3>Festivos de <span id="holidayYear"></span></h3>
 <div class="small">Los festivos automáticos se calculan cada año pudiéndolos eliminar si fuera necesario. Puedes añadir, modificar o eliminar festivos manuales. Todos aparecen en gris, como sábados y domingos.</div>
@@ -701,6 +713,7 @@ dbRef.on("value",snap=>{
     if(pendingEdit&&isAdmin){editing=true;pendingEdit=false}
     checkYearRollover();
     maybeRequestNotificationPermission();
+    maybeAutoBackup("open");
   }
   applyCloudGate();
   render();
@@ -728,6 +741,7 @@ auth.onAuthStateChanged(user=>{
     if(cloudLive)editing=true;else pendingEdit=true;
   }
   if(appInitialized)render();
+  if(isAdmin&&cloudLive)maybeAutoBackup("open");
 });
 const initialWorkers=[];
 const codes=["","M","T","N","AP","V","SS","NAV","LC","B","LE","CS","INC"];
@@ -774,6 +788,98 @@ function applyMarkedCompensated(){
     markCompensated(y,m,d,w);render();
     if(imbalanceDirection(y,m,d,fmt(new Date(y,m,d))))alert("Marcado como compensado. Ese día sigue descuadrado, así que se verá en amarillo hasta que quede compensado.");
   }
+}
+/* ====== Copias de seguridad del cuadrante en Firebase (solo administradores) ====== */
+const BK_LIMITS={auto:30,manual:10,previa:5};
+const BK_KIND_NAMES={auto:"Automática",manual:"Manual",previa:"Antes de restaurar"};
+let autoBackupBusy=false,autoOpenDone=false;
+function bkDb(){return firebase.database()}
+function bkStamp(d){const p=n=>String(n).padStart(2,"0");return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"_"+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())}
+function bkNice(ts){const d=new Date(ts),p=n=>String(n).padStart(2,"0");return p(d.getDate())+"/"+p(d.getMonth()+1)+"/"+d.getFullYear()+" "+p(d.getHours())+":"+p(d.getMinutes())}
+function snapshotRaw(){const o={};Object.keys(cloudStore).forEach(k=>{o[encFbKey(k)]=cloudStore[k]});return o}
+async function readBackupIndex(){const s=await bkDb().ref("cuadrante_backups/index").once("value");return s.val()||{}}
+async function createBackup(kind){
+  const now=new Date(),id=({auto:"a",manual:"m",previa:"p"}[kind]||"m")+"_"+bkStamp(now);
+  const raw=snapshotRaw(),data=JSON.stringify(raw);
+  await bkDb().ref("cuadrante_backups/data/"+id).set(data);
+  await bkDb().ref("cuadrante_backups/index/"+id).set({ts:now.getTime(),kind,n:Object.keys(raw).length,size:data.length});
+  await pruneBackups();
+  return id;
+}
+async function pruneBackups(){
+  const idx=await readBackupIndex(),byKind={};
+  Object.keys(idx).forEach(id=>{(byKind[idx[id].kind]=byKind[idx[id].kind]||[]).push(id)});
+  for(const kind of Object.keys(byKind)){
+    const lim=BK_LIMITS[kind]||10,ids=byKind[kind].sort((a,b)=>idx[b].ts-idx[a].ts);
+    for(const id of ids.slice(lim)){
+      await bkDb().ref("cuadrante_backups/index/"+id).remove();
+      await bkDb().ref("cuadrante_backups/data/"+id).remove();
+    }
+  }
+}
+async function maybeAutoBackup(reason){
+  // Solo con sesión de administrador y datos ya sincronizados; si falla (p. ej. reglas sin actualizar) no molesta.
+  if(!isAdmin||!cloudLive||autoBackupBusy)return;
+  if(reason==="open"){if(autoOpenDone)return;autoOpenDone=true}
+  autoBackupBusy=true;
+  try{
+    const idx=await readBackupIndex();
+    const last=Object.keys(idx).filter(k=>idx[k].kind==="auto").map(k=>idx[k].ts).sort((a,b)=>b-a)[0]||0;
+    const t0=new Date();t0.setHours(0,0,0,0);
+    const need=reason==="open"?last<t0.getTime():(Date.now()-last>30*60*1000);
+    if(need)await createBackup("auto");
+  }catch(e){console.warn("Copia automática no realizada:",e)}
+  finally{autoBackupBusy=false}
+}
+function toggleBackups(){if(!editing)return;closePanels();renderBackupPanel();openPanelAsModal("backupPanel",true,true)}
+async function renderBackupPanel(){
+  const list=document.getElementById("backupList"),st=document.getElementById("backupStatus");if(!list||!st)return;
+  list.innerHTML="";st.textContent="Cargando copias…";
+  try{
+    const idx=await readBackupIndex(),ids=Object.keys(idx).sort((a,b)=>idx[b].ts-idx[a].ts);
+    st.textContent=ids.length?"":"Todavía no hay copias guardadas.";
+    list.innerHTML=ids.map(id=>{const e=idx[id];return `<div class="row bk-row"><div class="bk-info"><b>${bkNice(e.ts)}</b><span class="badge">${escapeHtml(BK_KIND_NAMES[e.kind]||e.kind)}</span><span class="small">${e.n} datos · ${Math.max(1,Math.round((e.size||0)/1024))} KB</span></div><button type="button" onclick="downloadBackup('${id}')" title="Descargar esta copia en un archivo">⬇</button><button type="button" class="danger" onclick="restoreBackup('${id}')">↩ Restaurar</button></div>`}).join("");
+  }catch(e){
+    st.textContent="No se pudo acceder a las copias de seguridad. Comprueba las reglas de Firebase: los administradores deben poder leer y escribir en «cuadrante_backups».";
+  }
+}
+async function createBackupNow(){
+  if(!cloudReady()){alert(cloudGateMessage());return}
+  const btn=document.getElementById("backupNowBtn");if(btn)btn.disabled=true;
+  try{await createBackup("manual");alert("Copia guardada.")}
+  catch(e){console.error(e);alert("No se pudo guardar la copia. Revisa la conexión y las reglas de Firebase.")}
+  if(btn)btn.disabled=false;renderBackupPanel();
+}
+async function restoreBackup(id){
+  if(!editing||!cloudReady()){alert(cloudGateMessage());return}
+  let entry=null;try{entry=(await readBackupIndex())[id]}catch(e){}
+  if(!entry){alert("No se encuentra esa copia.");return}
+  if(!(await askConfirm({title:"¿Restaurar la copia del "+bkNice(entry.ts)+"?",text:"El cuadrante volverá a estar como en ese momento: se perderán los cambios hechos desde entonces. Antes se guardará una copia del estado actual, por si quieres volver atrás.",yes:"Restaurar",danger:true})))return;
+  try{
+    const snap=JSON.parse((await bkDb().ref("cuadrante_backups/data/"+id).once("value")).val()||"null");
+    if(!snap||typeof snap!=="object")throw new Error("copia vacía");
+    await createBackup("previa");
+    const upd={};
+    Object.keys(snap).forEach(k=>{upd[k]=snap[k]});
+    Object.keys(cloudStore).forEach(k=>{
+      const ek=encFbKey(k);
+      if(ek in snap)return;
+      // Las listas de solicitudes no admiten borrado en las reglas de Firebase: se dejan vacías en su lugar.
+      upd[ek]=(k==="q_change_requests"||k==="q_permission_requests")?"[]":null;
+    });
+    await dbRef.update(upd); // una sola escritura: o se restaura todo o no cambia nada
+    closePanels();
+    alert("Copia restaurada. El cuadrante está como el "+bkNice(entry.ts)+".");
+  }catch(e){console.error(e);alert("No se pudo restaurar la copia. El cuadrante no ha cambiado.")}
+}
+async function downloadBackup(id){
+  try{
+    const d=(await bkDb().ref("cuadrante_backups/data/"+id).once("value")).val();
+    if(!d)throw new Error("sin datos");
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([d],{type:"application/json"}));
+    a.download="cuadrante_copia_"+id.slice(2)+".json";document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+  }catch(e){alert("No se pudo descargar la copia.")}
 }
 function pad(n){return String(n).padStart(2,"0")} function fmt(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`}
 function daysInMonth(y,m){return new Date(y,m+1,0).getDate()}
@@ -1528,7 +1634,7 @@ function submitLogin(){
     errEl.style.display="block";
   });
 }
-function saveAndView(){editing=false;sessionStorage.removeItem("quadEdit");closePanels();render();alert("Cambios guardados y modo consulta activado.")}
+function saveAndView(){editing=false;sessionStorage.removeItem("quadEdit");closePanels();render();alert("Cambios guardados y modo consulta activado.");maybeAutoBackup("edit")}
 function logout(){auth.signOut();editing=false;sessionStorage.removeItem("quadEdit");closePanels();render()}
 const dlgQueue=[];let dlgBusy=false,dlgCurrentKey=null;
 function dlgNext(){
@@ -1642,7 +1748,7 @@ function resetGridScroll(){
   if(wrap)wrap.scrollLeft=0;
 }
 function resetPanelModal(){
-  ["changeRequestPanel","permissionRequestPanel","workerPanel","holidayPanel","printPanel"].forEach(id=>{const e=document.getElementById(id);if(e)e.classList.remove("panel-modal","panel-modal-wide")});
+  ["changeRequestPanel","permissionRequestPanel","workerPanel","holidayPanel","printPanel","backupPanel"].forEach(id=>{const e=document.getElementById(id);if(e)e.classList.remove("panel-modal","panel-modal-wide")});
   const bd=document.getElementById("panelBackdrop");if(bd)bd.remove();
   document.body.style.overflow="";
 }
@@ -1655,7 +1761,7 @@ function openPanelAsModal(id,always,wide){
   document.body.style.overflow="hidden";
 }
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.getElementById("panelBackdrop"))closePanels()});
-function closePanels(){resetPanelModal();document.getElementById("workerPanel").style.display="none";document.getElementById("holidayPanel").style.display="none";document.getElementById("patternPanel").style.display="none";document.getElementById("statsPanel").style.display="none";document.getElementById("changeRequestPanel").style.display="none";document.getElementById("permissionRequestPanel").style.display="none";document.getElementById("printPanel").style.display="none";document.getElementById("compensationPanel").style.display="none"}
+function closePanels(){resetPanelModal();document.getElementById("workerPanel").style.display="none";document.getElementById("holidayPanel").style.display="none";document.getElementById("patternPanel").style.display="none";document.getElementById("statsPanel").style.display="none";document.getElementById("changeRequestPanel").style.display="none";document.getElementById("permissionRequestPanel").style.display="none";document.getElementById("printPanel").style.display="none";document.getElementById("compensationPanel").style.display="none";const bkp=document.getElementById("backupPanel");if(bkp)bkp.style.display="none"}
 function togglePrintPanel(){if(!editing)return;closePanels();initPrintSelectors();openPanelAsModal("printPanel",true,true)}
 function workerTypesAtDate(date){
   // Los tipos también son efectivos por fecha para que el histórico conserve su configuración.
@@ -1721,14 +1827,29 @@ function refreshWorkerRowNumbers(){
   });
 }
 let workerEditorBase={names:[],types:{}};
-function renderWorkerEditor(){
-  const ws=getWorkers(year,month);
-  // Si todavía no hay ningún trabajador guardado, se propone empezar el 01/01/2026.
-  const d=rosterDateIndex.length?`${year}-${pad(month+1)}-01`:"2026-01-01";
+let workerStartPrev="";
+function renderWorkerEditor(forDate){
+  // La lista muestra la plantilla vigente en la fecha de "Aplicar cambios desde"; al cambiar esa fecha se recarga.
+  // (Antes solo se veía la del día 1 del mes, y quien entraba a mitad de mes no aparecía para poder darlo de baja.)
+  const d=forDate||(rosterDateIndex.length?`${year}-${pad(month+1)}-01`:"2026-01-01");
+  const ws=getWorkersAtDate(d).slice();
   const types=workerTypesAtDate(d);
   workerEditorBase={names:ws.slice(),types:Object.fromEntries(ws.map(w=>[w,String(types[w]||"").toUpperCase()]))};
+  workerStartPrev=d;
+  // Fechas con cambios de plantilla o de categoría dentro del mes de la fecha elegida
+  const ym=d.slice(0,7),first=ym+"-01";
+  const changes=[...new Set([...rosterDateIndex,...typesDateIndex])].filter(x=>x.slice(0,7)===ym&&x>first).sort();
+  const nice=x=>x.slice(8,10)+"/"+x.slice(5,7);
+  // Para cada fecha con cambios se indica quién entra (+) o sale (−) ese día, así se localiza enseguida a quien entró a mitad de mes.
+  const dayChange=x=>{
+    const dt=new Date(x+"T00:00:00");dt.setDate(dt.getDate()-1);
+    const a=getWorkersAtDate(fmt(dt)),b=getWorkersAtDate(x);
+    return [...b.filter(n=>!a.includes(n)).map(n=>"+"+n),...a.filter(n=>!b.includes(n)).map(n=>"−"+n)].join(" ");
+  };
+  const chipLabel=x=>{const t=x===first?"":dayChange(x);return escapeHtml(nice(x)+(t?" · "+t:""))};
+  const chips=changes.length?`<div class="small wk-dates">Este mes hay cambios de plantilla. Si buscas a alguien que entró a mitad de mes, pulsa su fecha para verlo y poder eliminarlo. Plantilla vigente el: ${[first,...changes].map(x=>`<button type="button" class="wk-date-btn${x===d?" on":""}" onclick="gotoWorkerDate('${x}')">${chipLabel(x)}</button>`).join("")}</div>`:"";
   document.getElementById("workerRows").innerHTML=
-    `<div class="row"><label><b>Aplicar cambios desde:</b> <input id="workerStart" type="date" value="${d}" min="2020-01-01"></label></div>`+
+    `<div class="row"><label><b>Aplicar cambios desde:</b> <input id="workerStart" type="date" value="${d}" min="2020-01-01" onchange="workerStartChanged()"></label></div>${chips}`+
     ws.map((w,i)=>`<div class="worker-edit-row" data-worker-row="1" data-original="${escapeHtml(w)}">
       <b>${i+1}.</b>
       <select class="worker-code" title="Categoría: I, S, O, P o PP"><option value="">—</option><option value="I">I</option><option value="S">S</option><option value="O">O</option><option value="P">P</option><option value="PP">PP</option></select>
@@ -1744,6 +1865,15 @@ function renderWorkerEditor(){
   });
   document.getElementById("workerPanel").style.display="block";
 }
+async function workerStartChanged(){
+  const el=document.getElementById("workerStart");if(!el)return;
+  const nd=el.value;if(!nd||nd===workerStartPrev)return;
+  const rows=workerEditorRows(),base=workerEditorBase;
+  const dirty=JSON.stringify(rows.map(r=>[r.name,r.code||""]))!==JSON.stringify(base.names.map(n=>[n,base.types[n]||""]));
+  if(dirty&&!(await askConfirm({title:"¿Cambiar la fecha?",text:"Hay cambios en la lista que no has aplicado: se perderán al cargar los trabajadores de esa fecha.",yes:"Cambiar"}))){el.value=workerStartPrev;return}
+  renderWorkerEditor(nd);
+}
+function gotoWorkerDate(x){const el=document.getElementById("workerStart");if(!el)return;el.value=x;workerStartChanged()}
 function toggleWorkers(){if(!editing)return;closePanels();renderWorkerEditor();openPanelAsModal("workerPanel",true,true)}
 function transferWorkerShifts(oldName,newName,fromDate){
   if(!oldName||!newName||oldName===newName)return;
