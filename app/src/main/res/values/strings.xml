@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cuadrante</string>
+    <!-- CAMBIA ESTA DIRECCION por la de tu web de Netlify (con https:// y la barra final) -->
+    <string name="app_url">https://ufamcuadrante.netlify.app/</string>
+    <string name="widget_desc">Tu turno de los próximos 7 días</string>
+</resources>

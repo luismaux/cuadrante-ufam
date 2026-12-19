@@ -1,0 +1,14 @@
+CUADRANTE - APP ANDROID CON WIDGET
+
+1) Edita app/src/main/res/values/strings.xml y cambia app_url por la
+   direccion de tu web de Netlify (con https:// y la barra final).
+2) Sube TODO este proyecto a un repositorio de GitHub (incluida la
+   carpeta oculta .github).
+3) En GitHub entra en la pestana "Actions", abre la ultima ejecucion
+   "Compilar APK" y descarga "Cuadrante-APK" (abajo, en Artifacts).
+4) Descomprime el ZIP descargado e instala app-debug.apk en el movil.
+5) Abre la app, entra en "Mi turno" y elige tu nombre. Despues, en la
+   pantalla principal: mantener pulsado > Widgets > Cuadrante.
+
+El widget se actualiza cada vez que abres la app y cada 30 minutos
+cambia al dia de hoy con los datos ya guardados.
